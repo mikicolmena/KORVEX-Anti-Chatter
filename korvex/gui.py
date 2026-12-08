@@ -2,6 +2,7 @@
 
 import json
 import logging
+import time
 
 from PyQt6.QtCore import QEvent, QObject, QSettings, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QFont, QIcon, QKeySequence, QPixmap
@@ -15,38 +16,13 @@ from . import APP_NAME, ORG_NAME, SETTINGS_APP, __version__, autostart, logs
 from .backends import BackendError, get_backend_class
 from .core import DebounceFilter
 from .i18n import tr
+from .meta import APP_VERSION
 from .resources import logo_path
+from .ui.dialogs import UpdateDialog
+from .ui.style import ACCENT, STYLE, _BTN_ON, _BTN_OFF, _STATS_IDLE, _STATS_FLASH
+from .updater import UpdateChecker, is_installed_package
 
 log = logging.getLogger(__name__)
-
-ACCENT = "#00aaff"
-
-STYLE = f"""
-    QMainWindow, QDialog {{ background-color: #1e1e1e; }}
-    QLabel {{ color: white; }}
-    QFrame#MainFrame {{ background-color: #252526; border-radius: 10px; border: 1px solid #3e3e42; }}
-    QPushButton {{ background-color: #2d2d30; color: white; border: 1px solid #555; padding: 6px 10px; border-radius: 5px; }}
-    QPushButton:hover {{ background-color: #3e3e42; border: 1px solid {ACCENT}; }}
-    QPushButton#BtnToggle {{ border-radius: 5px; font-weight: bold; padding: 10px; }}
-    QPushButton#LinkButton {{ background: transparent; border: none; color: #888; padding: 0; text-decoration: underline; }}
-    QPushButton#LinkButton:hover {{ color: {ACCENT}; }}
-    QToolTip {{ background-color: #2d2d30; color: white; border: 1px solid #555; padding: 4px; }}
-    QSpinBox {{ background: #2d2d30; color: {ACCENT}; border: 1px solid #3e3e42; padding: 4px; border-radius: 5px; font-weight: bold; }}
-    QComboBox {{ background: #2d2d30; border: 1px solid #3e3e42; padding: 4px 8px; color: white; border-radius: 5px; }}
-    QComboBox QAbstractItemView {{ background-color: #2d2d30; color: white; selection-background-color: {ACCENT}; border: 1px solid #3e3e42; }}
-    QCheckBox {{ color: white; }}
-    QCheckBox::indicator, QListWidget::indicator {{ width: 14px; height: 14px; background: #2d2d30; border: 1px solid #777; }}
-    QCheckBox::indicator:checked, QListWidget::indicator:checked {{ background: {ACCENT}; }}
-    QListWidget {{ background: #2d2d30; color: white; border: 1px solid #3e3e42; border-radius: 5px; }}
-    QListWidget::item:selected {{ background: #3e3e42; }}
-    QMenu {{ background: #252526; color: white; border: 1px solid #555; }}
-    QMenu::item:selected {{ background: {ACCENT}; }}
-"""
-
-_BTN_ON = "background-color: #27ae60; color: white; border: 1px solid #2ecc71;"
-_BTN_OFF = "background-color: #c0392b; color: white; border: 1px solid #e74c3c;"
-_STATS_IDLE = "color: #888;"
-_STATS_FLASH = "color: #e74c3c; font-weight: bold;"
 
 
 def _load_json(settings, key, default):
@@ -413,6 +389,11 @@ class MainWindow(QMainWindow):
         self.chk_start_min.toggled.connect(lambda v: self.settings.setValue("start_minimized", v))
         form.addWidget(self.chk_start_min)
 
+        self.chk_updates = QCheckBox(tr("check_updates"))
+        self.chk_updates.setChecked(self.settings.value("check_updates", True, type=bool))
+        self.chk_updates.toggled.connect(lambda v: self.settings.setValue("check_updates", v))
+        form.addWidget(self.chk_updates)
+
         # --- botón principal ---
         self.btn_toggle = QPushButton()
         self.btn_toggle.setObjectName("BtnToggle")
@@ -425,6 +406,23 @@ class MainWindow(QMainWindow):
         self.lbl_stats.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_stats.setStyleSheet(_STATS_IDLE)
         form.addWidget(self.lbl_stats)
+
+        # --- actualizaciones ---
+        self.btn_update = QPushButton("")
+        self.btn_update.setObjectName("PrimaryBtn")
+        self.btn_update.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_update.clicked.connect(self._show_update_dialog)
+        self.btn_update.hide()
+        self.lbl_update = QLabel("")
+        self.lbl_update.setStyleSheet("color: #888; font-size: 9pt;")
+        self.lbl_update.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        update_row = QHBoxLayout()
+        update_row.addStretch()
+        update_row.addWidget(self.btn_update)
+        update_row.addStretch()
+        form.addLayout(update_row)
+        form.addWidget(self.lbl_update)
+
         footer = QHBoxLayout()
         lbl_version = QLabel(f"v{__version__}")
         lbl_version.setStyleSheet("color: #555;")
@@ -441,9 +439,22 @@ class MainWindow(QMainWindow):
         self._flash_timer.setSingleShot(True)
         self._flash_timer.timeout.connect(lambda: self.lbl_stats.setStyleSheet(_STATS_IDLE))
 
+        # --- actualizador ---
+        self.updater = UpdateChecker(self)
+        self.updater.checked.connect(self._on_update_checked)
+        self.updater.install_finished.connect(self._on_install_finished)
+        self._restart_after_quit = False
+
         self.setup_tray(icon)
         self.update_stats()
         self.update_state(False)
+
+        # Actualizaciones: al arrancar y cada 6 h mientras siga abierta
+        QTimer.singleShot(8000, self._auto_check_updates)
+        self._update_timer = QTimer(self)
+        self._update_timer.setInterval(6 * 3600 * 1000)
+        self._update_timer.timeout.connect(self._auto_check_updates)
+        self._update_timer.start()
 
     # ------------------------------------------------------------ helpers
     @staticmethod
@@ -596,6 +607,44 @@ class MainWindow(QMainWindow):
         self.shutdown()
         QApplication.instance().quit()
 
+    # ------------------------------------------------------------ actualizaciones
+    def _auto_check_updates(self):
+        if not self.settings.value("check_updates", True, type=bool):
+            return
+        # Como mucho una consulta por hora aunque se abra y cierre muchas veces
+        if time.time() - self.settings.value("last_update_check", 0.0, type=float) < 3600:
+            return
+        self.settings.setValue("last_update_check", time.time())
+        self.updater.check()
+
+    def _on_update_checked(self, info: dict):
+        if info.get("version"):
+            log.info("UPDATE", f"Versión nueva disponible: {info['version']}")
+            self.btn_update.setText(tr("⬆  Actualizar a {version}", version=info["version"]))
+            self.btn_update.show()
+            self.lbl_update.setText(tr("Hay una versión nueva: {version}", version=info["version"]))
+        elif info.get("error"):
+            self.lbl_update.setText(tr("No se pudo comprobar: {error}", error=info["error"]))
+        else:
+            self.btn_update.hide()
+            self.lbl_update.setText(tr("Tienes la última versión ({version}).", version=APP_VERSION))
+
+    def _show_update_dialog(self):
+        dlg = UpdateDialog(self.updater, self)
+        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dlg.exec()
+
+    def _on_install_finished(self, ok: bool, _msg: str):
+        # Aquí y no en el diálogo: así se reinicia pase lo que pase con él
+        # Después de que el diálogo se cierre (a los 800 ms)
+        if ok:
+            QTimer.singleShot(1200, self.restart_app)
+
+    def restart_app(self):
+        """Cerrar limpio y volver a arrancar (tras actualizar)."""
+        self._restart_after_quit = True
+        self.force_quit()
+
     def prepare_session_end(self):
         """El sistema se apaga o se cierra la sesión: no preguntar ni bloquear el cierre."""
         log.info("Fin de sesión del sistema")
@@ -605,9 +654,11 @@ class MainWindow(QMainWindow):
     def shutdown(self):
         self._quitting = True
         self.controller.stop()
-        # Parar timer de flash para evitar callback tras destrucción
+        # Parar timers para evitar callbacks tras destrucción
         if hasattr(self, "_flash_timer"):
             self._flash_timer.stop()
+        if hasattr(self, "_update_timer"):
+            self._update_timer.stop()
         self.tray.hide()
         self.settings.sync()
 

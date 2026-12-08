@@ -1,9 +1,9 @@
 """KORVEX Anti-Chatter: filtro de rebotes (chatter) para teclados mecánicos."""
 
-# El workflow de publicación sobrescribe este valor con el tag de la release.
-__version__ = "1.2.0"
+from .meta import APP_NAME, APP_VERSION, APP_AUTHOR, APP_REPO_URL, APP_COPYRIGHT, LICENSE_TEXT
 
-APP_NAME = "KORVEX Anti-Chatter"
+__version__ = APP_VERSION
+
 APP_ID = "KorvexAntiChatter"          # nombre de autoarranque / registro
 ORG_NAME = "Korvex"
 SETTINGS_APP = "AntiChatter"

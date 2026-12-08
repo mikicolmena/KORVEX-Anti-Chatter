@@ -11,7 +11,7 @@ DESKTOP_ID="io.github.mikicolmena.KorvexAntiChatter"
 MAINTAINER="Miki Colmena <macolmena60@gmail.com>"
 
 if [ -z "${VERSION:-}" ]; then
-    VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' korvex/__init__.py)"
+    VERSION="$(python3 -c "from korvex.meta import APP_VERSION; print(APP_VERSION)")"
 fi
 VERSION="$(python3 packaging/set_version.py --print "$VERSION")"   # admite "Version1.2", "v1.2.0"…
 if ! [[ "$VERSION" =~ ^[0-9][A-Za-z0-9.+~-]*$ ]]; then
