@@ -40,7 +40,7 @@ def setup():
     try:
         os.makedirs(log_dir(), exist_ok=True)
         _log_file = os.path.join(log_dir(), "korvex.log")
-        handler = RotatingFileHandler(_log_file, maxBytes=256 * 1024, backupCount=2, encoding="utf-8")
+        handler = RotatingFileHandler(_log_file, maxBytes=2 * 1024 * 1024, backupCount=3, encoding="utf-8")
         handler.setFormatter(fmt)
         root.addHandler(handler)
     except OSError:

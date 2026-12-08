@@ -150,7 +150,10 @@ def _detect_language():
         try:
             import ctypes
             lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()
-            candidates.insert(0, "es" if (lang_id & 0x3FF) == 0x0A else "en")
+            # Primary language ID: bits 0-9 (0x3FF), sublanguage: bits 10-15
+            # Spanish primary language = 0x0A. Cubre es-ES (0x0A), es-MX (0x0C), etc.
+            primary_lang = lang_id & 0x3FF
+            candidates.insert(0, "es" if primary_lang == 0x0A else "en")
         except Exception:
             pass
     for value in candidates:

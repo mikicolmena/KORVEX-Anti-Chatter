@@ -7,17 +7,41 @@ if [ "$1" = "configure" ]; then
 
     # La v1.0 se ejecutaba como root y guardaba los ajustes en /root. Si se
     # instala con sudo, se copian al usuario que lo ejecuta (si aún no tiene).
-    OLD_CONF=/root/.config/Korvex/AntiChatter.conf
-    if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ] && [ -f "$OLD_CONF" ]; then
+    # También buscar en el home del usuario real (instalación sin sudo).
+    OLD_CONF_ROOT=/root/.config/Korvex/AntiChatter.conf
+    migrate_done=false
+
+    # Caso 1: instalación con sudo (SUDO_USER definido)
+    if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ] && [ -f "$OLD_CONF_ROOT" ]; then
         USER_HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
         USER_GROUP="$(id -gn "$SUDO_USER" 2>/dev/null || true)"
         if [ -n "$USER_HOME" ] && [ -n "$USER_GROUP" ] && [ -d "$USER_HOME/.config" ] \
                 && [ ! -e "$USER_HOME/.config/Korvex/AntiChatter.conf" ]; then
             install -d -o "$SUDO_USER" -g "$USER_GROUP" -m 755 "$USER_HOME/.config/Korvex" \
-                && install -o "$SUDO_USER" -g "$USER_GROUP" -m 644 "$OLD_CONF" "$USER_HOME/.config/Korvex/AntiChatter.conf" \
+                && install -o "$SUDO_USER" -g "$USER_GROUP" -m 644 "$OLD_CONF_ROOT" "$USER_HOME/.config/Korvex/AntiChatter.conf" \
                 && echo "korvex-antichatter: ajustes de la v1.0 copiados a $USER_HOME/.config/Korvex/" \
+                && migrate_done=true \
                 || true
         fi
+    fi
+
+    # Caso 2: instalación sin sudo o usuario distinto - buscar en homes de usuarios reales
+    if [ "$migrate_done" = "false" ] && [ -f "$OLD_CONF_ROOT" ]; then
+        # Buscar usuarios con UID >= 1000 que tengan .config
+        for user_home in /home/*; do
+            [ -d "$user_home/.config" ] || continue
+            user_conf="$user_home/.config/Korvex/AntiChatter.conf"
+            [ -e "$user_conf" ] && continue  # ya tiene config
+            user_name=$(basename "$user_home")
+            user_group=$(id -gn "$user_name" 2>/dev/null || true)
+            [ -n "$user_group" ] || continue
+            install -d -o "$user_name" -g "$user_group" -m 755 "$user_home/.config/Korvex" \
+                && install -o "$user_name" -g "$user_group" -m 644 "$OLD_CONF_ROOT" "$user_conf" \
+                && echo "korvex-antichatter: ajustes de la v1.0 copiados a $user_conf" \
+                && migrate_done=true \
+                && break \
+                || true
+        done
     fi
 
     # Cargar uinput y aplicar la regla udev sin necesidad de reiniciar.

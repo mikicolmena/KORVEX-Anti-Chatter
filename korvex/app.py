@@ -29,16 +29,19 @@ def _server_name():
 
 def _wake_existing_instance(name):
     sock = QLocalSocket()
-    sock.connectToServer(name)
-    if not sock.waitForConnected(500):
-        return False
-    # En Wayland, el lanzador da un token de activación a ESTE proceso; se le pasa
-    # a la instancia abierta para que el compositor le permita ponerse al frente.
-    token = os.environ.get("XDG_ACTIVATION_TOKEN", "")
-    sock.write(_WAKE + (b" " + token.encode() if token else b""))
-    sock.waitForBytesWritten(500)
-    sock.disconnectFromServer()
-    return True
+    try:
+        sock.connectToServer(name)
+        if not sock.waitForConnected(500):
+            return False
+        # En Wayland, el lanzador da un token de activación a ESTE proceso; se le pasa
+        # a la instancia abierta para que el compositor le permita ponerse al frente.
+        token = os.environ.get("XDG_ACTIVATION_TOKEN", "")
+        sock.write(_WAKE + (b" " + token.encode() if token else b""))
+        sock.waitForBytesWritten(500)
+        return True
+    finally:
+        sock.disconnectFromServer()
+        sock.close()
 
 
 def _listen(name, on_wake):
@@ -46,7 +49,8 @@ def _listen(name, on_wake):
     server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
     if not server.listen(name):
         # Socket huérfano de una ejecución anterior que terminó mal
-        # (ya sabemos que nadie responde en él).
+        # (ya sabemos que nadie responde en él porque _wake_existing_instance falló).
+        # Solo borramos si el socket parece huérfano (no responde).
         QLocalServer.removeServer(name)
         if not server.listen(name):
             log.warning("No se pudo crear el servidor de instancia única: %s", server.errorString())

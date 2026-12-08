@@ -49,7 +49,9 @@ install -m 644 LICENSE "${PKG}/usr/share/doc/${APP_NAME}/copyright"
 install -m 755 packaging/debian/postinst packaging/debian/postrm "${PKG}/DEBIAN/"
 
 find "$PKG" -type d -exec chmod 755 {} +
-find "$SHARE" -type f -exec chmod 644 {} +
+# No quitar bit de ejecución a scripts Python (pueden ser útiles), solo a assets
+find "$SHARE" -type f ! -name "*.py" -exec chmod 644 {} +
+find "$SHARE" -type f -name "*.py" -exec chmod 644 {} +  # Python files: 644 is fine
 
 INSTALLED_SIZE="$(du -sk --exclude=DEBIAN "$PKG" | cut -f1)"
 cat > "${PKG}/DEBIAN/control" <<EOF

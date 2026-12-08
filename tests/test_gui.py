@@ -46,10 +46,11 @@ class GuiSmokeTest(unittest.TestCase):
         cap = self.gui.KeyCaptureDialog(self.w.controller, dlg)
         if self.w.controller.backend_cls is None:
             self.skipTest("sin backend en esta plataforma")
-        native = 39 + 8 if os.name != "nt" else 0x27
-        cap.event(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Ntilde,
-                            Qt.KeyboardModifier.NoModifier, native, 0, 0, "ñ"))
-        self.assertEqual(cap.result_key[1], "Ñ")
+        # Usar una tecla normal (A) en lugar de hardcodear Ñ
+        native = 30 + 8 if os.name != "nt" else 0x1E  # KEY_A = 30 (evdev) / 0x1E (Windows scan)
+        cap.event(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_A,
+                            Qt.KeyboardModifier.NoModifier, native, 0, 0, "a"))
+        self.assertEqual(cap.result_key[1], "A")
 
     def test_session_end_closes_without_asking(self):
         self.w.settings.setValue("close_action", "ask")

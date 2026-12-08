@@ -44,7 +44,13 @@ def is_enabled():
         except OSError:
             return False
     if system == "Linux":
-        return os.path.exists(_linux_desktop_path())
+        # Comprobar tanto XDG_CONFIG_HOME como la ubicación legacy ~/.config/autostart
+        path = _linux_desktop_path()
+        if os.path.exists(path):
+            return True
+        # Fallback legacy
+        legacy = os.path.expanduser("~/.config/autostart/" + f"{APP_ID}.desktop")
+        return os.path.exists(legacy)
     return False
 
 
@@ -79,6 +85,13 @@ def set_enabled(enable):
                 )
         elif os.path.exists(path):
             os.remove(path)
+        # También limpiar legacy si existe
+        legacy = os.path.expanduser("~/.config/autostart/" + f"{APP_ID}.desktop")
+        if not enable and os.path.exists(legacy):
+            try:
+                os.remove(legacy)
+            except OSError:
+                pass
 
 
 def refresh():

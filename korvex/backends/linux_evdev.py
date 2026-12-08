@@ -33,6 +33,9 @@ _EVENT_STRUCT = struct.Struct("llHHi")   # struct input_event (timeval, type, co
 _KIND = {0: UP, 1: DOWN, 2: REPEAT}
 _BUS_VIRTUAL = 0x06
 
+# Cache para detectar disponibilidad de systemd-logind
+_HAS_LOGIND = None
+
 
 def _device_id(path):
     """Identidad del nodo: Linux reutiliza los nombres eventN, pero cada nodo nuevo
@@ -44,9 +47,31 @@ def _device_id(path):
     return st.st_ino, st.st_rdev
 
 
+def _has_logind() -> bool:
+    """Detecta si systemd-logind está gestionando asientos."""
+    global _HAS_LOGIND
+    if _HAS_LOGIND is not None:
+        return _HAS_LOGIND
+    try:
+        # Comprobación rápida: el archivo de asiento existe y es legible
+        with open(SEAT_FILE, encoding="utf-8") as f:
+            content = f.read()
+        _HAS_LOGIND = "ACTIVE_UID" in content
+    except OSError:
+        _HAS_LOGIND = False
+    return _HAS_LOGIND
+
+
 def _seat_is_ours(seat_file=SEAT_FILE):
     """False si otro usuario tiene ahora la sesión activa del asiento
     (cambio rápido de usuario o pantalla de inicio de sesión)."""
+    if not _has_logind():
+        # Sin logind: no podemos saberlo, asumimos que sí pero logueamos aviso una vez
+        if not hasattr(_seat_is_ours, "_warned"):
+            log.warning("systemd-logind no detectado: no se puede rastrear cambio de usuario; "
+                        "el teclado no se soltará automáticamente al cambiar de sesión.")
+            _seat_is_ours._warned = True
+        return True
     try:
         with open(seat_file, encoding="utf-8") as f:
             for line in f:
@@ -60,6 +85,7 @@ def _seat_is_ours(seat_file=SEAT_FILE):
 def _is_button(code):
     # Botones de ratón/touchpad/mando (BTN_*) que algunos teclados incluyen:
     # no se filtran para no romper el doble clic.
+    # Rango BTN_*: 0x100-0x15F (mouse, joystick, etc.) y 0x2C0-0x2FF (touchpad, etc.)
     return 0x100 <= code < 0x160 or 0x2C0 <= code < 0x300
 
 
@@ -333,9 +359,11 @@ class LinuxBackend:
             self._drop(path)        # teclado desconectado
             return
         try:
+            # Usar time.monotonic() para consistencia con Windows backend
+            now = time.monotonic()
             for ev in events:
                 if ev.type == ecodes.EV_KEY and ev.value in _KIND and not _is_button(ev.code):
-                    allow, bounced = self.filter.process(ev.code, _KIND[ev.value], ev.timestamp())
+                    allow, bounced = self.filter.process(ev.code, _KIND[ev.value], now)
                     if bounced:
                         self.on_bounce(ev.code)
                     if not allow:
@@ -351,17 +379,21 @@ class LinuxBackend:
         if not g.led_ok:
             return
         try:
-            data = os.read(g.ui.fd, _EVENT_STRUCT.size * 32)
+            # Leer todos los eventos disponibles sin bloquear
+            while True:
+                data = os.read(g.ui.fd, _EVENT_STRUCT.size * 32)
+                if not data:
+                    break
+                for offset in range(0, len(data) - _EVENT_STRUCT.size + 1, _EVENT_STRUCT.size):
+                    _, _, etype, code, value = _EVENT_STRUCT.unpack_from(data, offset)
+                    if etype == ecodes.EV_LED:
+                        try:
+                            g.dev.write(ecodes.EV_LED, code, value)
+                        except OSError:
+                            pass
         except BlockingIOError:
-            return
+            return  # no hay más datos ahora
         except OSError:
             g.led_ok = False          # fd no legible: dejar de vigilarlo
             self._unwatch(g.ui.fd)
             return
-        for offset in range(0, len(data) - _EVENT_STRUCT.size + 1, _EVENT_STRUCT.size):
-            _, _, etype, code, value = _EVENT_STRUCT.unpack_from(data, offset)
-            if etype == ecodes.EV_LED:
-                try:
-                    g.dev.write(ecodes.EV_LED, code, value)
-                except OSError:
-                    pass

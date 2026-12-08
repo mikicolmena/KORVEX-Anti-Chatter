@@ -9,6 +9,7 @@ que QKeyEvent.nativeScanCode() en Windows.
 """
 
 import ctypes
+import sys
 import threading
 import time
 from ctypes import wintypes
@@ -61,6 +62,22 @@ _DOWN_MSGS = (WM_KEYDOWN, WM_SYSKEYDOWN)
 _UP_MSGS = (WM_KEYUP, WM_SYSKEYUP)
 
 
+def _get_module_handle():
+    """
+    Obtiene un handle de módulo válido para SetWindowsHookEx.
+    - En PyInstaller (frozen): sys.executable funciona.
+    - En desarrollo: GetModuleHandleW(None) devuelve el handle del proceso actual
+      (python.exe), que es válido para WH_KEYBOARD_LL en Windows 7+.
+    - Fallback: 0 (NULL), que Windows 7+ acepta para hooks de bajo nivel.
+    """
+    # 1. Intentar handle del ejecutable actual (funciona en frozen y en python.exe)
+    handle = _kernel32.GetModuleHandleW(None)
+    if handle:
+        return handle
+    # 2. Fallback: NULL (Windows 7+ lo permite para WH_KEYBOARD_LL)
+    return 0
+
+
 class WindowsBackend:
     # Ctrl, Shift, Alt, Win (izquierda y derecha)
     MODIFIER_CODES = frozenset({0x1D, 0x11D, 0x2A, 0x36, 0x38, 0x138, 0x15B, 0x15C})
@@ -110,7 +127,8 @@ class WindowsBackend:
 
     def _run(self):
         self._thread_id = _kernel32.GetCurrentThreadId()
-        hook = _user32.SetWindowsHookExW(WH_KEYBOARD_LL, self._proc, _kernel32.GetModuleHandleW(None), 0)
+        hmod = _get_module_handle()
+        hook = _user32.SetWindowsHookExW(WH_KEYBOARD_LL, self._proc, hmod, 0)
         if not hook:
             self._start_error = ctypes.get_last_error()
             self._ready.set()

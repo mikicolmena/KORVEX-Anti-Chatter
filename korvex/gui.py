@@ -225,6 +225,10 @@ class KeyCaptureDialog(QDialog):
                 self.result_key = (code, name)
                 self.accept()
             return True
+        # Permitir cerrar con Escape
+        if ev.type() == QEvent.Type.KeyPress and ev.key() == Qt.Key.Key_Escape:
+            self.reject()
+            return True
         return super().event(ev)
 
 
@@ -246,8 +250,10 @@ class KeysDialog(QDialog):
         self.list = QListWidget()
         layout.addWidget(self.list)
         selected = controller.filter.selected
-        for code in sorted(set(selected) | set(controller.counts) | set(self.names),
-                           key=lambda c: -controller.counts.get(c, 0)):
+        # Incluir códigos de modificadores conocidos para que el usuario pueda seleccionarlos
+        modifier_codes = set(controller.filter.modifier_codes)
+        all_codes = set(selected) | set(controller.counts) | set(self.names) | modifier_codes
+        for code in sorted(all_codes, key=lambda c: -controller.counts.get(c, 0)):
             self._add_item(code, code in selected)
 
         row = QHBoxLayout()
@@ -599,6 +605,9 @@ class MainWindow(QMainWindow):
     def shutdown(self):
         self._quitting = True
         self.controller.stop()
+        # Parar timer de flash para evitar callback tras destrucción
+        if hasattr(self, "_flash_timer"):
+            self._flash_timer.stop()
         self.tray.hide()
         self.settings.sync()
 

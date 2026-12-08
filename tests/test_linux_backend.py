@@ -23,6 +23,10 @@ class FakeUI:
     def __init__(self):
         self.out = []
         self.fd, self._w = os.pipe()
+        # Hacer el fd de lectura no-bloqueante para simular uinput
+        import fcntl
+        flags = fcntl.fcntl(self.fd, fcntl.F_GETFL)
+        fcntl.fcntl(self.fd, fcntl.F_SETFL, flags | os.O_NONBLOCK)
 
     def write_event(self, event):
         self.out.append((event.type, event.code, event.value))
