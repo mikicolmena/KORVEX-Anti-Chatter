@@ -151,6 +151,10 @@ class LinuxBackendTest(unittest.TestCase):
         self.assertNotIn("/dev/input/event7", self.backend._grabbed)
 
     def test_seat_ownership(self):
+        # Simula systemd-logind (los runners de CI no lo tienen)
+        patcher = mock.patch.object(L, "_has_logind", return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         with tempfile.NamedTemporaryFile("w", delete=False) as f:
             f.write(f"ACTIVE=2\nACTIVE_UID={os.getuid()}\n")
         self.addCleanup(os.remove, f.name)
@@ -162,6 +166,10 @@ class LinuxBackendTest(unittest.TestCase):
             fh.write("SESSIONS=2\n")                       # nadie activo en el asiento
         self.assertFalse(L._seat_is_ours(f.name))
         self.assertTrue(L._seat_is_ours("/no/existe"))       # sin logind: se asume que sí
+
+    def test_seat_without_logind(self):
+        with mock.patch.object(L, "_has_logind", return_value=False):
+            self.assertTrue(L._seat_is_ours("/no/existe"))   # no se puede saber: se asume que sí
 
 
 if __name__ == "__main__":
