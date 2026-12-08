@@ -20,7 +20,7 @@ from .meta import APP_VERSION
 from .resources import logo_path
 from .ui.dialogs import UpdateDialog
 from .ui.style import ACCENT, STYLE, _BTN_ON, _BTN_OFF, _STATS_IDLE, _STATS_FLASH
-from .updater import UpdateChecker, is_installed_package
+from .updater import UpdateChecker
 
 log = logging.getLogger(__name__)
 

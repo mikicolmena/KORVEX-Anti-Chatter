@@ -1,9 +1,6 @@
 """Diálogos de la interfaz: actualización."""
 
-import html
-from typing import Optional
-
-from PyQt6.QtCore import QTimer, QUrl, Qt, pyqtSignal
+from PyQt6.QtCore import QTimer, QUrl, Qt
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QTextBrowser,

@@ -9,7 +9,6 @@ que QKeyEvent.nativeScanCode() en Windows.
 """
 
 import ctypes
-import sys
 import threading
 import time
 from ctypes import wintypes

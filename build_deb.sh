@@ -1,7 +1,8 @@
 #!/bin/bash
 # Construye el paquete .deb de KORVEX Anti-Chatter en dist/.
 #
-# Uso:  ./build_deb.sh            -> versión de korvex/__init__.py
+# Uso:  ./build_deb.sh
+#   (versión por defecto: korvex/meta.py)
 #       VERSION=Version1.2 ./build_deb.sh  (el workflow pasa el tag de la release)
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -37,7 +38,8 @@ mkdir -p "${PKG}/DEBIAN" "${PKG}/usr/bin" "$SHARE" \
 cp main.py "$SHARE/"
 cp -r korvex "$SHARE/"
 find "$SHARE" -name "__pycache__" -type d -prune -exec rm -rf {} +
-sed -i "s/^__version__ = .*/__version__ = \"${VERSION}\"/" "$SHARE/korvex/__init__.py"
+# La app (y el actualizador) leen la versión de meta.py: debe coincidir con la del paquete
+sed -i "s/^APP_VERSION = .*/APP_VERSION = \"${VERSION}\"/" "$SHARE/korvex/meta.py"
 
 # Integración con el sistema
 install -m 755 packaging/linux/korvex-antichatter "${PKG}/usr/bin/${APP_NAME}"

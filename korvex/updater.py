@@ -14,8 +14,18 @@ from korvex.i18n import tr
 from korvex.meta import APP_REPO_URL, APP_VERSION
 
 
+_TAG_VERSION_RE = re.compile(r"\d+(?:\.\d+)*(?:[-+~][0-9A-Za-z.+~]+)?")
+
+
+def version_from_tag(tag: str) -> str:
+    """Misma conversión que packaging/set_version.py: "Version1.2" -> "1.2",
+    "v1.3.0-beta1" -> "1.3.0~beta1" (así coincide con la versión del .deb)."""
+    m = _TAG_VERSION_RE.search(tag or "")
+    return m.group(0).replace("-", "~") if m else ""
+
+
 def version_tuple(v: str) -> tuple:
-    nums = re.findall(r"\d+", (v or "").split("-")[0])
+    nums = re.findall(r"\d+", re.split(r"[-~]", v or "")[0])
     return tuple(int(n) for n in nums[:4]) or (0,)
 
 
@@ -81,7 +91,7 @@ class UpdateChecker(QObject):
             deb = next((a for a in data.get("assets", [])
                         if str(a.get("name", "")).endswith("_all.deb")
                         and str(a.get("name", "")).startswith(self.PKG + "_")), None)
-            info = {"version": tag.lstrip("vV"), "page": data.get("html_url", APP_REPO_URL),
+            info = {"version": version_from_tag(tag), "page": data.get("html_url", APP_REPO_URL),
                     "notes": str(data.get("body") or ""), "title": str(data.get("name") or tag)}
             if deb:
                 info["deb_url"] = deb.get("browser_download_url", "")

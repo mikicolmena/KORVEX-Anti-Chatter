@@ -11,7 +11,6 @@ bloquean.
 """
 
 import threading
-import time
 from typing import FrozenSet, Dict, Tuple
 
 DOWN, UP, REPEAT = "down", "up", "repeat"

@@ -27,5 +27,20 @@ class ParseTagTest(unittest.TestCase):
             set_version.parse("sin-numero")
 
 
+class UpdaterVersionTest(unittest.TestCase):
+    """El actualizador debe interpretar el tag igual que el .deb."""
+
+    def test_same_as_set_version(self):
+        from korvex.updater import version_from_tag
+        for tag in ("Version1.2", "v1.2.1", "1.2.0", "v1.3.0-beta1"):
+            with self.subTest(tag=tag):
+                self.assertEqual(version_from_tag(tag), set_version.parse(tag))
+
+    def test_version_tuple(self):
+        from korvex.updater import version_tuple
+        self.assertGreater(version_tuple("1.2.1"), version_tuple("1.2"))
+        self.assertEqual(version_tuple("1.3.0~beta1"), (1, 3, 0))
+
+
 if __name__ == "__main__":
     unittest.main()

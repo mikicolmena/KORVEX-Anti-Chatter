@@ -1,10 +1,10 @@
-"""Extrae el número de versión de un tag y, opcionalmente, lo escribe en korvex/__init__.py.
+"""Extrae el número de versión de un tag y, opcionalmente, lo escribe en korvex/meta.py.
 
 Acepta cualquier formato de tag: "v1.2.0", "Version1.2", "1.2", "release-1.2.0-beta1"...
 
 Uso:
     python packaging/set_version.py --print Version1.2   -> imprime "1.2"
-    python packaging/set_version.py Version1.2           -> escribe __version__ = "1.2"
+    python packaging/set_version.py Version1.2           -> escribe APP_VERSION = "1.2"
 """
 import pathlib
 import re
@@ -22,9 +22,11 @@ def parse(tag):
 
 
 def write(version):
-    path = pathlib.Path(__file__).resolve().parent.parent / "korvex" / "__init__.py"
+    path = pathlib.Path(__file__).resolve().parent.parent / "korvex" / "meta.py"
     text = path.read_text(encoding="utf-8")
-    text = re.sub(r'^__version__ = .*$', f'__version__ = "{version}"', text, count=1, flags=re.M)
+    text, n = re.subn(r'^APP_VERSION = .*$', f'APP_VERSION = "{version}"', text, count=1, flags=re.M)
+    if n != 1:
+        raise SystemExit(f"No se encuentra APP_VERSION en {path}")
     path.write_text(text, encoding="utf-8")
 
 
@@ -35,6 +37,6 @@ if __name__ == "__main__":
     elif len(args) == 1:
         version = parse(args[0])
         write(version)
-        print(f"__version__ = {version}")
+        print(f"APP_VERSION = {version}")
     else:
         raise SystemExit(__doc__)

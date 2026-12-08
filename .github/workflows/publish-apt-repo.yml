@@ -32,7 +32,7 @@ jobs:
           if [ -n "$TAG" ]; then
             V="$(python3 packaging/set_version.py --print "$TAG")"
           else
-            V="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' korvex/__init__.py)"
+            V="$(python3 packaging/set_version.py --print "$(python3 -c 'from korvex.meta import APP_VERSION; print(APP_VERSION)')")"
           fi
           echo "Versión: $V"
           echo "version=$V" >> "$GITHUB_OUTPUT"
