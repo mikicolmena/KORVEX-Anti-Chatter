@@ -8,7 +8,7 @@
 Bloquea las pulsaciones dobles que producen los interruptores desgastados<br>
 antes de que lleguen a ninguna aplicación.
 
-[![Versión](https://img.shields.io/badge/versión-1.2.0-5E6AD2?style=for-the-badge)](../../releases/latest)
+[![Versión](https://img.shields.io/badge/versión-1.3.0-5E6AD2?style=for-the-badge)](../../releases/latest)
 [![Windows](https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)](#-windows)
 [![Linux](https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black)](#-linux-debian--ubuntu)
 [![X11 | Wayland](https://img.shields.io/badge/X11%20%7C%20Wayland-1F1F2A?style=for-the-badge&logo=wayland&logoColor=white)](#-cómo-funciona)
