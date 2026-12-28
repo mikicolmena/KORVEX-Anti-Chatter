@@ -52,6 +52,20 @@ class GuiSmokeTest(unittest.TestCase):
                             Qt.KeyboardModifier.NoModifier, native, 0, 0, "a"))
         self.assertEqual(cap.result_key[1], "A")
 
+    def test_update_button_only_offers_real_updates(self):
+        from korvex.meta import APP_VERSION
+        btn = self.w.btn_update
+        self.assertFalse(btn.isEnabled())                       # sin comprobar todavía
+        self.w._on_update_checked({})                           # al día
+        self.assertFalse(btn.isEnabled())
+        self.assertNotIn("Actualizar", btn.text())
+        self.assertIn(APP_VERSION, self.w.lbl_update.text())
+        self.w._on_update_checked({"version": "99.0"})          # hay versión nueva
+        self.assertTrue(btn.isEnabled())
+        self.assertIn("99.0", btn.text())
+        self.w._on_update_checked({"error": "sin red"})         # error: no ofrecer nada
+        self.assertFalse(btn.isEnabled())
+
     def test_session_end_closes_without_asking(self):
         self.w.settings.setValue("close_action", "ask")
         self.w.prepare_session_end()

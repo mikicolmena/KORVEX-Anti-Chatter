@@ -16,6 +16,7 @@ STYLE = f"""
     QPushButton#PrimaryBtn {{ background-color: {ACCENT}; color: #0b0b0b; border: 1px solid {ACCENT}; font-weight: bold; }}
     QPushButton#PrimaryBtn:hover {{ background-color: #33bbff; }}
     QPushButton:disabled {{ color: #777; border-color: #3e3e42; }}
+    QPushButton#PrimaryBtn:disabled {{ background-color: #2d2d30; color: #8a8a8a; border: 1px solid #3e3e42; }}
     QToolTip {{ background-color: #2d2d30; color: white; border: 1px solid #555; padding: 4px; }}
     QSpinBox {{ background: #2d2d30; color: {ACCENT}; border: 1px solid #3e3e42; padding: 4px; border-radius: 5px; font-weight: bold; }}
     QComboBox {{ background: #2d2d30; border: 1px solid #3e3e42; padding: 4px 8px; color: white; border-radius: 5px; }}
