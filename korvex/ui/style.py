@@ -11,6 +11,11 @@ STYLE = f"""
     QPushButton#BtnToggle {{ border-radius: 5px; font-weight: bold; padding: 10px; }}
     QPushButton#LinkButton {{ background: transparent; border: none; color: #888; padding: 0; text-decoration: underline; }}
     QPushButton#LinkButton:hover {{ color: {ACCENT}; }}
+    QFrame#Card {{ background-color: #1e1e1e; border: 1px solid #3e3e42; border-radius: 8px; }}
+    QLabel#Hint {{ color: #999; font-size: 9pt; }}
+    QPushButton#PrimaryBtn {{ background-color: {ACCENT}; color: #0b0b0b; border: 1px solid {ACCENT}; font-weight: bold; }}
+    QPushButton#PrimaryBtn:hover {{ background-color: #33bbff; }}
+    QPushButton:disabled {{ color: #777; border-color: #3e3e42; }}
     QToolTip {{ background-color: #2d2d30; color: white; border: 1px solid #555; padding: 4px; }}
     QSpinBox {{ background: #2d2d30; color: {ACCENT}; border: 1px solid #3e3e42; padding: 4px; border-radius: 5px; font-weight: bold; }}
     QComboBox {{ background: #2d2d30; border: 1px solid #3e3e42; padding: 4px 8px; color: white; border-radius: 5px; }}

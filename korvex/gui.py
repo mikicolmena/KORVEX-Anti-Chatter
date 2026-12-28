@@ -389,11 +389,6 @@ class MainWindow(QMainWindow):
         self.chk_start_min.toggled.connect(lambda v: self.settings.setValue("start_minimized", v))
         form.addWidget(self.chk_start_min)
 
-        self.chk_updates = QCheckBox(tr("check_updates"))
-        self.chk_updates.setChecked(self.settings.value("check_updates", True, type=bool))
-        self.chk_updates.toggled.connect(lambda v: self.settings.setValue("check_updates", v))
-        form.addWidget(self.chk_updates)
-
         # --- botón principal ---
         self.btn_toggle = QPushButton()
         self.btn_toggle.setObjectName("BtnToggle")
@@ -407,26 +402,10 @@ class MainWindow(QMainWindow):
         self.lbl_stats.setStyleSheet(_STATS_IDLE)
         form.addWidget(self.lbl_stats)
 
-        # --- actualizaciones ---
-        self.btn_update = QPushButton("")
-        self.btn_update.setObjectName("PrimaryBtn")
-        self.btn_update.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_update.clicked.connect(self._show_update_dialog)
-        self.btn_update.hide()
-        self.lbl_update = QLabel("")
-        self.lbl_update.setStyleSheet("color: #888; font-size: 9pt;")
-        self.lbl_update.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        update_row = QHBoxLayout()
-        update_row.addStretch()
-        update_row.addWidget(self.btn_update)
-        update_row.addStretch()
-        form.addLayout(update_row)
-        form.addWidget(self.lbl_update)
+        # --- actualizaciones (siempre visible: versión, buscar y actualizar) ---
+        form.addWidget(self._build_updates_card())
 
         footer = QHBoxLayout()
-        lbl_version = QLabel(f"v{__version__}")
-        lbl_version.setStyleSheet("color: #555;")
-        footer.addWidget(lbl_version)
         footer.addStretch()
         btn_reset = QPushButton(tr("reset_stats"))
         btn_reset.setObjectName("LinkButton")
@@ -457,6 +436,47 @@ class MainWindow(QMainWindow):
         self._update_timer.start()
 
     # ------------------------------------------------------------ helpers
+    def _build_updates_card(self):
+        card = QFrame()
+        card.setObjectName("Card")
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(12, 10, 12, 10)
+        lay.setSpacing(8)
+
+        top = QHBoxLayout()
+        title = QLabel(tr("updates_title"))
+        title.setStyleSheet("font-weight: bold;")
+        top.addWidget(title)
+        top.addStretch()
+        lbl_version = QLabel(tr("installed_version", version=__version__))
+        lbl_version.setStyleSheet(f"color: {ACCENT}; font-weight: bold;")
+        top.addWidget(lbl_version)
+        lay.addLayout(top)
+
+        self.lbl_update = QLabel(tr("update_never_checked"))
+        self.lbl_update.setObjectName("Hint")
+        self.lbl_update.setWordWrap(True)
+        self.lbl_update.setTextFormat(Qt.TextFormat.PlainText)
+        lay.addWidget(self.lbl_update)
+
+        row = QHBoxLayout()
+        self.btn_check = QPushButton(tr("check_now"))
+        self.btn_check.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_check.clicked.connect(self.check_updates_now)
+        self.btn_update = QPushButton(tr("btn_update"))
+        self.btn_update.setObjectName("PrimaryBtn")
+        self.btn_update.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_update.clicked.connect(self._on_update_clicked)
+        row.addWidget(self.btn_check)
+        row.addWidget(self.btn_update, 1)
+        lay.addLayout(row)
+
+        self.chk_updates = QCheckBox(tr("check_updates"))
+        self.chk_updates.setChecked(self.settings.value("check_updates", True, type=bool))
+        self.chk_updates.toggled.connect(lambda v: self.settings.setValue("check_updates", v))
+        lay.addWidget(self.chk_updates)
+        return card
+
     @staticmethod
     def _spin(lo, hi, value):
         spin = QSpinBox()
@@ -614,20 +634,45 @@ class MainWindow(QMainWindow):
         # Como mucho una consulta por hora aunque se abra y cierre muchas veces
         if time.time() - self.settings.value("last_update_check", 0.0, type=float) < 3600:
             return
+        self.check_updates_now()
+
+    def check_updates_now(self):
+        """Buscar ya (botón «Buscar ahora», botón «Actualizar» sin versión conocida
+        o la comprobación automática)."""
         self.settings.setValue("last_update_check", time.time())
+        self.btn_check.setEnabled(False)
+        self.lbl_update.setText(tr("checking"))
         self.updater.check()
 
-    def _on_update_checked(self, info: dict):
-        if info.get("version"):
-            log.info("UPDATE", f"Versión nueva disponible: {info['version']}")
-            self.btn_update.setText(tr("⬆  Actualizar a {version}", version=info["version"]))
-            self.btn_update.show()
-            self.lbl_update.setText(tr("Hay una versión nueva: {version}", version=info["version"]))
-        elif info.get("error"):
-            self.lbl_update.setText(tr("No se pudo comprobar: {error}", error=info["error"]))
+    def _on_update_clicked(self):
+        if self.updater.latest.get("version"):
+            self._show_update_dialog()
         else:
-            self.btn_update.hide()
-            self.lbl_update.setText(tr("Tienes la última versión ({version}).", version=APP_VERSION))
+            self._update_pending_dialog = True     # abrir el diálogo si aparece una versión nueva
+            self.check_updates_now()
+
+    def _on_update_checked(self, info: dict):
+        self.btn_check.setEnabled(True)
+        open_dialog = getattr(self, "_update_pending_dialog", False)
+        self._update_pending_dialog = False
+        stamp = time.strftime("%H:%M")
+        if info.get("version"):
+            log.info("Versión nueva disponible: %s", info["version"])
+            self.btn_update.setText(tr("btn_update_to", version=info["version"]))
+            self.lbl_update.setText(tr("update_available", version=info["version"]))
+            notified = self.settings.value("update_notified", "")
+            if hasattr(self, "tray") and not self.isVisible() and not open_dialog \
+                    and notified != info["version"]:
+                self.settings.setValue("update_notified", info["version"])
+                self.tray.showMessage(APP_NAME, tr("update_available", version=info["version"]),
+                                      QSystemTrayIcon.MessageIcon.Information, 5000)
+            if open_dialog:
+                self._show_update_dialog()
+        elif info.get("error"):
+            self.lbl_update.setText(tr("update_error", error=info["error"]))
+        else:
+            self.btn_update.setText(tr("btn_update"))
+            self.lbl_update.setText(tr("update_latest", version=APP_VERSION, time=stamp))
 
     def _show_update_dialog(self):
         dlg = UpdateDialog(self.updater, self)
