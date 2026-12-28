@@ -1,17 +1,17 @@
 Package: korvex-antichatter
 Architecture: all
-Version: 1.2.1
+Version: 1.3.1
 Priority: optional
 Section: utils
 Maintainer: Miki Colmena <macolmena60@gmail.com>
-Installed-Size: 252
+Installed-Size: 296
 Depends: python3 (>= 3.8), python3-pyqt6, python3-evdev
-Filename: pool/main/k/korvex-antichatter/korvex-antichatter_1.2.1_all.deb
-Size: 40312
-MD5sum: 86e37528542b02bac2ccb5722e637339
-SHA1: 838dae02f7fbbaa5cce2317dc796729e633b8ed2
-SHA256: 1e4cd2e5fcd17021c9fc5b277eff2098c5f3944c243cbdabdbd157e825a113e3
-SHA512: 37de6f0475baaf851b14dc37034375e7296936e9cfe93709f81273fd06ad921fd3f6bf5a2d126a59f9010859d0ce3e5ee4a9c913fee38ff0c8ad1c9222c00a27
+Filename: pool/main/k/korvex-antichatter/korvex-antichatter_1.3.1_all.deb
+Size: 51500
+MD5sum: 689731b720608a4c2e5c3bf1f2eeef7b
+SHA1: 4f64c536ff14e48f148aa22036f80a1802939912
+SHA256: e2b753a034b1c6202420de849b97a50fa33b9e8ec99c04ab4638e21786c40bf7
+SHA512: fbfe63a0643b892f20a2584605393378c5754c9f3ee0cf0e2c1d322d59a01a021c51d83dc345b206644edc206aefa45988c54a0269e01d362d8218d457b83a3d
 Homepage: https://github.com/mikicolmena/KORVEX-Anti-Chatter
 Description: Filtro anti-rebotes (chatter) para teclados mecánicos
  Bloquea las pulsaciones dobles no deseadas que producen los interruptores
