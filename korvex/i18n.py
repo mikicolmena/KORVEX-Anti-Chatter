@@ -61,7 +61,7 @@ _STRINGS = {
         "tip_threshold": (
             "Si una tecla se vuelve a pulsar antes de este tiempo desde que se soltó, se considera un rebote.\n"
             "Súbelo si aún se cuelan letras dobles; bájalo si desaparecen letras dobles legítimas (ll, rr, cc).\n"
-            "Lo habitual: 30–60 ms."),
+            "Lo habitual: 30–60 ms. La liberación de la tecla se retrasa este tiempo (no la pulsación)."),
         "tip_threshold_space": (
             "Lo mismo para la barra espaciadora, que por su tamaño suele rebotar más.\nLo habitual: 80–150 ms."),
         "tip_mode": (
@@ -69,7 +69,17 @@ _STRINGS = {
             "«Solo las seleccionadas»: filtra únicamente las teclas que elijas (las que fallan)."),
         "tip_keys": "Elige qué teclas filtrar y mira cuántos rebotes ha tenido cada una.",
         # --- Actualizaciones ---
-        "check_updates": "Buscar actualizaciones automáticamente",
+        "check_updates": "Buscar actualizaciones automáticamente (al iniciar y cada 6 horas)",
+        "updates_title": "Actualizaciones",
+        "installed_version": "Versión instalada: v{version}",
+        "update_never_checked": "Pulsa «Buscar ahora» para ver si hay una versión nueva.",
+        "check_now": "Buscar ahora",
+        "checking": "Buscando…",
+        "btn_update": "⬆  Actualizar",
+        "btn_update_to": "⬆  Actualizar a {version}",
+        "update_available": "Hay una versión nueva: {version}",
+        "update_error": "No se pudo comprobar: {error}",
+        "update_latest": "Tienes la última versión ({version}). Comprobado a las {time}.",
         "update_available": "Hay una versión nueva: {version}",
         "update_uptodate": "Tienes la última versión ({version}).",
         "update_checking": "Buscando…",
@@ -148,7 +158,7 @@ _STRINGS = {
         "tip_threshold": (
             "If a key is pressed again sooner than this after being released, it is treated as a bounce.\n"
             "Raise it if double letters still slip through; lower it if legitimate double letters disappear.\n"
-            "Typical: 30–60 ms."),
+            "Typical: 30–60 ms. Key releases are delayed by this amount (presses are not)."),
         "tip_threshold_space": (
             "Same for the space bar, which tends to bounce more because of its size.\nTypical: 80–150 ms."),
         "tip_mode": (
@@ -156,7 +166,17 @@ _STRINGS = {
             "\"Selected only\": filters only the keys you choose (the faulty ones)."),
         "tip_keys": "Choose which keys to filter and see how many bounces each one had.",
         # --- Updates ---
-        "check_updates": "Check for updates automatically",
+        "check_updates": "Check for updates automatically (at startup and every 6 hours)",
+        "updates_title": "Updates",
+        "installed_version": "Installed version: v{version}",
+        "update_never_checked": "Press “Check now” to see if there is a new version.",
+        "check_now": "Check now",
+        "checking": "Checking…",
+        "btn_update": "⬆  Update",
+        "btn_update_to": "⬆  Update to {version}",
+        "update_available": "A new version is available: {version}",
+        "update_error": "Could not check: {error}",
+        "update_latest": "You have the latest version ({version}). Checked at {time}.",
         "update_available": "A new version is available: {version}",
         "update_uptodate": "You have the latest version ({version}).",
         "update_checking": "Checking…",

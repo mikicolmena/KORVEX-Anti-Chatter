@@ -6,6 +6,7 @@ a /dev/input/event* (teclados) y a /dev/uinput; el paquete .deb lo concede al
 usuario de la sesión activa mediante una regla udev con `uaccess`.
 """
 
+import fcntl
 import glob
 import os
 import selectors
@@ -32,6 +33,8 @@ SEAT_FILE = "/run/systemd/seats/seat0"
 _EVENT_STRUCT = struct.Struct("llHHi")   # struct input_event (timeval, type, code, value)
 _KIND = {0: UP, 1: DOWN, 2: REPEAT}
 _BUS_VIRTUAL = 0x06
+_EVIOCSCLOCKID = 0x400445A0              # _IOW('E', 0xa0, int)
+_CLOCK_MONOTONIC = 1
 
 # Cache para detectar disponibilidad de systemd-logind
 _HAS_LOGIND = None
@@ -105,6 +108,18 @@ class _Grabbed:
         self.dev = dev
         self.ui = ui
         self.led_ok = True
+        # Marcas de tiempo del kernel en CLOCK_MONOTONIC (el mismo reloj que
+        # time.monotonic()): así se mide el tiempo real entre eventos aunque
+        # se lean varios de golpe.
+        self.mono = _use_monotonic_clock(dev)
+
+
+def _use_monotonic_clock(dev):
+    try:
+        fcntl.ioctl(dev.fd, _EVIOCSCLOCKID, struct.pack("i", _CLOCK_MONOTONIC))
+        return True
+    except (OSError, TypeError, ValueError, AttributeError):
+        return False
 
 
 class LinuxBackend:
@@ -126,6 +141,7 @@ class LinuxBackend:
         self._ignored = {}       # ruta -> identidad de nodos que no son teclados físicos
         self._seat_owned = True
         self._sel = None
+        self._owner = {}         # código de tecla -> ruta del teclado que la pulsó
 
     # ------------------------------------------------------------------ API
     @staticmethod
@@ -279,6 +295,14 @@ class LinuxBackend:
         if not g:
             return
         log.info("Teclado liberado: %s", path)
+        # Emitir las liberaciones retenidas de este teclado antes de cerrarlo,
+        # para que ninguna tecla se quede pulsada en el sistema.
+        owned = {c for c, p in self._owner.items() if p == path}
+        for code in self.filter.flush(owned):
+            self._write_release(g, code)
+        self.filter.forget(owned)
+        for code in owned:
+            self._owner.pop(code, None)
         # Dejar de vigilar ANTES de cerrar, para que un fd reutilizado no colisione.
         self._unwatch(g.dev.fd)
         self._unwatch(g.ui.fd)
@@ -315,6 +339,9 @@ class LinuxBackend:
         try:
             while not self._stop.is_set():
                 timeout = 0.1 if self._pending else SEAT_CHECK_INTERVAL
+                deadline = self.filter.next_deadline()
+                if deadline is not None:
+                    timeout = min(timeout, max(0.0, deadline - time.monotonic()))
                 for key, _ in self._sel.select(timeout):
                     if key.data is None:
                         return
@@ -327,6 +354,7 @@ class LinuxBackend:
                         self._forward_leds(path)
 
                 now = time.monotonic()
+                self._emit_due(now)
                 if now - last_seat_check >= SEAT_CHECK_INTERVAL:
                     last_seat_check = now
                     owned = _seat_is_ours()
@@ -359,18 +387,48 @@ class LinuxBackend:
             self._drop(path)        # teclado desconectado
             return
         try:
-            # Usar time.monotonic() para consistencia con Windows backend
             now = time.monotonic()
+            self._emit_due(now)
             for ev in events:
                 if ev.type == ecodes.EV_KEY and ev.value in _KIND and not _is_button(ev.code):
-                    allow, bounced = self.filter.process(ev.code, _KIND[ev.value], now)
-                    if bounced:
+                    ts = now
+                    if g.mono:
+                        t = ev.sec + ev.usec / 1e6
+                        if now - 5.0 < t <= now + 0.01:   # descartar marcas absurdas
+                            ts = t
+                    d = self.filter.process(ev.code, _KIND[ev.value], ts)
+                    if d.bounced:
                         self.on_bounce(ev.code)
-                    if not allow:
+                    if d.release_first:
+                        self._emit_release(ev.code)
+                    if not d.allow:
                         continue
+                    if ev.value:
+                        self._owner[ev.code] = path
+                    else:
+                        self._owner.pop(ev.code, None)
                 g.ui.write_event(ev)
         except OSError:
             self._drop(path)
+
+    # ------------------------------------------------ liberaciones diferidas
+    @staticmethod
+    def _write_release(g, code):
+        try:
+            g.ui.write(ecodes.EV_KEY, code, 0)
+            g.ui.syn()
+        except (OSError, AttributeError):
+            pass
+
+    def _emit_release(self, code):
+        path = self._owner.pop(code, None)
+        g = self._grabbed.get(path) if path else None
+        if g is not None:
+            self._write_release(g, code)
+
+    def _emit_due(self, now):
+        for code in self.filter.pop_due(now):
+            self._emit_release(code)
 
     def _forward_leds(self, path):
         """El sistema enciende los LED (Bloq Mayús…) en el teclado virtual;

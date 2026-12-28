@@ -2,6 +2,7 @@
 
 import os
 import tempfile
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -30,6 +31,12 @@ class FakeUI:
 
     def write_event(self, event):
         self.out.append((event.type, event.code, event.value))
+
+    def write(self, etype, code, value):
+        self.out.append((etype, code, value))
+
+    def syn(self):
+        self.out.append((0, 0, 0))
 
     def push_raw(self, *events):
         os.write(self._w, b"".join(L._EVENT_STRUCT.pack(0, 0, *x) for x in events))
@@ -85,20 +92,47 @@ class LinuxBackendTest(unittest.TestCase):
     def grabbed(self, events):
         ui, dev = FakeUI(), FakeDev(events)
         self.addCleanup(ui.close)
-        self.backend._grabbed["/dev/input/event3"] = L._Grabbed(dev, ui)
+        g = self.backend._grabbed["/dev/input/event3"] = L._Grabbed(dev, ui)
+        g.mono = True               # las marcas de tiempo de ev() están en el reloj monotónico
         return ui, dev
 
+    @staticmethod
+    def keys(ui):
+        return [x for x in ui.out if x[0] == e.EV_KEY]
+
     def test_bounce_is_not_forwarded(self):
+        t0 = time.monotonic() - 1.0
         ui, _ = self.grabbed([
-            ev(0.00, e.EV_MSC, e.MSC_SCAN, 4), ev(0.00, e.EV_KEY, e.KEY_A, 1), ev(0.00, e.EV_SYN, 0, 0),
-            ev(0.08, e.EV_KEY, e.KEY_A, 0), ev(0.08, e.EV_SYN, 0, 0),
-            ev(0.09, e.EV_KEY, e.KEY_A, 1), ev(0.09, e.EV_SYN, 0, 0),      # rebote
-            ev(0.095, e.EV_KEY, e.KEY_A, 0), ev(0.095, e.EV_SYN, 0, 0),
+            ev(t0, e.EV_MSC, e.MSC_SCAN, 4), ev(t0, e.EV_KEY, e.KEY_A, 1), ev(t0, e.EV_SYN, 0, 0),
+            ev(t0 + 0.08, e.EV_KEY, e.KEY_A, 0), ev(t0 + 0.08, e.EV_SYN, 0, 0),
+            ev(t0 + 0.09, e.EV_KEY, e.KEY_A, 1), ev(t0 + 0.09, e.EV_SYN, 0, 0),      # rebote
+            ev(t0 + 0.095, e.EV_KEY, e.KEY_A, 0), ev(t0 + 0.095, e.EV_SYN, 0, 0),
         ])
         self.backend._forward("/dev/input/event3")
-        keys = [x for x in ui.out if x[0] == e.EV_KEY]
-        self.assertEqual(keys, [(e.EV_KEY, e.KEY_A, 1), (e.EV_KEY, e.KEY_A, 0)])
+        self.assertEqual(self.keys(ui), [(e.EV_KEY, e.KEY_A, 1)])         # liberación retenida
         self.assertEqual(self.bounces, [e.KEY_A])
+        self.backend._emit_due(time.monotonic())
+        self.assertEqual(self.keys(ui), [(e.EV_KEY, e.KEY_A, 1), (e.EV_KEY, e.KEY_A, 0)])
+
+    def test_held_key_chatter_never_releases(self):
+        t0 = time.monotonic() - 1.0
+        ui, _ = self.grabbed([
+            ev(t0, e.EV_KEY, e.KEY_W, 1),
+            ev(t0 + 0.5, e.EV_KEY, e.KEY_W, 0),                             # parpadeo del contacto
+            ev(t0 + 0.503, e.EV_KEY, e.KEY_W, 1),
+            ev(t0 + 0.6, e.EV_KEY, e.KEY_W, 2),
+        ])
+        self.backend._forward("/dev/input/event3")
+        self.backend._emit_due(time.monotonic())
+        self.assertEqual(self.keys(ui), [(e.EV_KEY, e.KEY_W, 1), (e.EV_KEY, e.KEY_W, 2)])
+
+    def test_drop_releases_pending_keys(self):
+        t0 = time.monotonic()
+        ui, _ = self.grabbed([ev(t0, e.EV_KEY, e.KEY_A, 1), ev(t0, e.EV_KEY, e.KEY_A, 0)])
+        self.backend._forward("/dev/input/event3")
+        self.backend._drop("/dev/input/event3")
+        self.assertEqual(self.keys(ui), [(e.EV_KEY, e.KEY_A, 1), (e.EV_KEY, e.KEY_A, 0)])
+        self.assertIsNone(self.filter.next_deadline())
 
     def test_mouse_buttons_are_never_filtered(self):
         ui, _ = self.grabbed([

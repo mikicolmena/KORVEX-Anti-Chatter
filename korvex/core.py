@@ -1,85 +1,129 @@
 """Lógica del filtro anti-rebote, independiente de la plataforma.
 
 Cada backend traduce los eventos del sistema a (código, tipo, instante) y
-pregunta a DebounceFilter si el evento debe llegar al sistema o bloquearse.
+pregunta a DebounceFilter qué hacer con ellos.
 
-Lógica "GAP": si una tecla vuelve a pulsarse menos de `threshold` segundos
-después de haberse soltado, esa pulsación es un rebote. Se bloquea tanto la
-pulsación como su liberación, para que el sistema nunca vea un estado
-inconsistente. Las repeticiones automáticas de una tecla bloqueada también se
-bloquean.
+Lógica de "liberación diferida" (eager press / deferred release):
+
+* La pulsación (DOWN) pasa al instante: no se añade latencia al pulsar.
+* La liberación (UP) de una tecla filtrada se RETIENE durante `threshold`.
+  - Si en ese tiempo la tecla vuelve a pulsarse, era un rebote: se descartan
+    la liberación retenida y la nueva pulsación. Para el sistema la tecla
+    nunca se soltó (no hay letra doble y, en juegos, el personaje no se para).
+  - Si no vuelve a pulsarse, el backend emite la liberación al vencer el plazo
+    (ver `pop_due` / `next_deadline`).
+
+La versión anterior dejaba pasar la liberación al momento y bloqueaba la
+pulsación siguiente. Con un interruptor que "parpadea" mientras se mantiene
+pulsado (muy típico al mantener W en un juego) el sistema recibía la
+liberación falsa y nunca la nueva pulsación: la tecla se quedaba "soltada"
+aunque el dedo siguiera encima.
 """
 
 import threading
-from typing import FrozenSet, Dict, Tuple
+from typing import Dict, FrozenSet, List, NamedTuple, Optional, Set
 
 DOWN, UP, REPEAT = "down", "up", "repeat"
 
-_PASSED, _BLOCKED = 1, 2
+
+class Decision(NamedTuple):
+    allow: bool                 # dejar pasar el evento original
+    bounced: bool               # se ha detectado (y absorbido) un rebote
+    release_first: bool = False  # emitir antes la liberación retenida de esta tecla
 
 
 class DebounceFilter:
     def __init__(self, modifier_codes=(), space_code=None):
         self.modifier_codes: FrozenSet[int] = frozenset(modifier_codes)
-        self.space_code: int | None = space_code
+        self.space_code: Optional[int] = space_code
         self.threshold = 0.050
         self.threshold_space = 0.120
         self.filter_all = True             # False -> solo `selected`
         self.selected: FrozenSet[int] = frozenset()
-        self._lock = threading.RLock()     # RLock para permitir reset() anidado
-        self._down: Dict[int, int] = {}
-        self._last_up: Dict[int, float] = {}
+        self._lock = threading.RLock()
+        self._down: Set[int] = set()            # teclas que el sistema ve pulsadas
+        self._pending: Dict[int, float] = {}    # código -> instante en que vence su liberación
 
     # --- configuración (llamada desde el hilo de la interfaz) ---
     def set_threshold_ms(self, ms: int) -> None:
-        self.threshold = ms / 1000.0
+        self.threshold = max(0, ms) / 1000.0
 
     def set_threshold_space_ms(self, ms: int) -> None:
-        self.threshold_space = ms / 1000.0
+        self.threshold_space = max(0, ms) / 1000.0
 
     def set_selection(self, filter_all: bool, codes) -> None:
         self.filter_all = bool(filter_all)
         self.selected = frozenset(int(c) for c in codes)
 
     def reset(self) -> None:
-        """Vacía el historial de forma atómica (thread-safe)."""
+        """Vacía el estado. Ojo: las liberaciones retenidas se pierden; si el
+        backend está activo debe usar `flush()` y emitirlas antes."""
         with self._lock:
             self._down.clear()
-            self._last_up.clear()
+            self._pending.clear()
 
     def applies_to(self, code: int) -> bool:
         if self.filter_all:
             return code not in self.modifier_codes
         return code in self.selected
 
+    def _limit(self, code: int) -> float:
+        return self.threshold_space if code == self.space_code else self.threshold
+
     # --- decisión (llamada desde el hilo del backend) ---
-    def process(self, code: int, kind: str, timestamp: float) -> Tuple[bool, bool]:
-        """Devuelve (permitir, es_rebote)."""
+    def process(self, code: int, kind: str, timestamp: float) -> Decision:
         with self._lock:
             if kind == UP:
-                state = self._down.pop(code, None)
-                self._last_up[code] = timestamp
-                return state != _BLOCKED, False
+                if code in self._pending:
+                    return Decision(False, False)          # liberación duplicada: ya hay una retenida
+                if code not in self._down:
+                    return Decision(True, False)           # pulsada antes de arrancar el filtro
+                limit = self._limit(code)
+                if limit > 0 and self.applies_to(code):
+                    self._pending[code] = timestamp + limit
+                    return Decision(False, False)          # retener; la emitirá pop_due()
+                self._down.discard(code)
+                return Decision(True, False)
 
-            state = self._down.get(code)
-            if kind == REPEAT or state == _PASSED:
-                # Autorepetición: sigue el destino de la pulsación original.
-                return state != _BLOCKED, False
-            if state == _BLOCKED:
-                return False, False
+            # DOWN o REPEAT
+            deadline = self._pending.pop(code, None)
+            if deadline is not None:
+                if timestamp < deadline:
+                    # Rebote: la tecla nunca llegó a soltarse para el sistema.
+                    return Decision(False, kind == DOWN)
+                # El plazo ya venció pero aún no se había emitido la liberación:
+                # es una pulsación nueva legítima; primero hay que soltar.
+                return Decision(True, False, True)
+            self._down.add(code)       # nueva pulsación o autorepetición (Windows repite con DOWN)
+            return Decision(True, False)
 
-            last_up = self._last_up.get(code)
-            if last_up is not None and self.applies_to(code):
-                limit = self.threshold_space if code == self.space_code else self.threshold
-                if 0 <= timestamp - last_up < limit:
-                    self._down[code] = _BLOCKED
-                    return False, True
-
-            self._down[code] = _PASSED
-            return True, False
-
-    # --- utilidad para tests / debugging ---
-    def get_state_snapshot(self) -> Tuple[Dict[int, int], Dict[int, float]]:
-        """Devuelve copia del estado interno (para tests)."""
+    # --- liberaciones retenidas ---
+    def next_deadline(self) -> Optional[float]:
         with self._lock:
-            return self._down.copy(), self._last_up.copy()
+            return min(self._pending.values()) if self._pending else None
+
+    def pop_due(self, now: float) -> List[int]:
+        """Liberaciones cuyo plazo ha vencido, en orden; el backend debe emitirlas."""
+        with self._lock:
+            due = sorted((t, c) for c, t in self._pending.items() if t <= now)
+            for _, code in due:
+                del self._pending[code]
+                self._down.discard(code)
+            return [code for _, code in due]
+
+    def flush(self, codes=None) -> List[int]:
+        """Saca ya todas las liberaciones retenidas (o las de `codes`) para emitirlas
+        al detener el filtro o al desconectar un teclado: ninguna tecla se queda pulsada."""
+        with self._lock:
+            out = [c for c in self._pending if codes is None or c in codes]
+            for code in out:
+                del self._pending[code]
+                self._down.discard(code)
+            return out
+
+    def forget(self, codes) -> None:
+        """Olvida teclas cuyo dispositivo ha desaparecido."""
+        with self._lock:
+            for code in codes:
+                self._down.discard(code)
+                self._pending.pop(code, None)
