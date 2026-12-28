@@ -55,7 +55,7 @@ class UpdateDialog(QDialog):
         row.addStretch()
         self.btn_later = QPushButton(tr("Más tarde"))
         self.btn_later.clicked.connect(self.reject)
-        self.can_install = is_installed_package() and bool(info.get("deb_url"))
+        self.can_install = is_installed_package()
         self.btn_go = QPushButton(tr("Actualizar ahora") if self.can_install else tr("Abrir descarga"))
         self.btn_go.setObjectName("PrimaryBtn")
         self.btn_go.setCursor(Qt.CursorShape.PointingHandCursor)

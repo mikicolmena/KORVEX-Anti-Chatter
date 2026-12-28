@@ -119,4 +119,26 @@ def main():
         window.show()
     window.start_filter()
 
-    return app.exec()
+    code = app.exec()
+    if getattr(window, "_restart_after_quit", False):
+        _restart(window)
+    return code
+
+
+def _restart(window):
+    """Tras instalar una actualización: volver a arrancar con la versión nueva."""
+    server = getattr(window, "instance_server", None)
+    if server is not None:
+        server.close()                     # que la nueva instancia pueda escuchar
+    launcher = "/usr/bin/korvex-antichatter"
+    if os.path.isfile(launcher):
+        argv = [sys.executable, launcher]
+    else:
+        argv = [sys.executable, os.path.abspath(sys.argv[0])]
+    argv += [a for a in sys.argv[1:] if a != "--minimized"]
+    log.info("Reiniciando tras la actualización")
+    logging.shutdown()
+    try:
+        os.execv(argv[0], argv)
+    except OSError as e:
+        log.error("No se pudo reiniciar: %s", e)

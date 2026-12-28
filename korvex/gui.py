@@ -642,6 +642,9 @@ class MainWindow(QMainWindow):
         if state == "available":
             self.btn_update.setText(tr("btn_update_to", version=version))
             self.btn_update.setEnabled(True)
+        elif state == "preparing":
+            self.btn_update.setText(tr("btn_update_preparing", version=version))
+            self.btn_update.setEnabled(False)
         elif state == "latest":
             self.btn_update.setText(tr("btn_up_to_date"))
             self.btn_update.setEnabled(False)
@@ -670,6 +673,10 @@ class MainWindow(QMainWindow):
                 self.settings.setValue("update_notified", info["version"])
                 self.tray.showMessage(APP_NAME, tr("update_available", version=info["version"]),
                                       QSystemTrayIcon.MessageIcon.Information, 5000)
+        elif info.get("preparing"):
+            self._set_update_button("preparing", info["preparing"])
+            self.lbl_update.setText(tr("update_preparing", version=info["preparing"]))
+            QTimer.singleShot(3 * 60 * 1000, self._auto_check_updates)
         elif info.get("error"):
             self._set_update_button(None)
             self.lbl_update.setText(tr("update_error", error=info["error"]))

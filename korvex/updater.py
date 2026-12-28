@@ -40,7 +40,7 @@ class UpdateChecker(QObject):
     """Consulta la última release en GitHub y descarga/instala su .deb.
     Todo asíncrono (QNetworkAccessManager / QProcess): la interfaz no se
     bloquea y el filtro sigue funcionando mientras tanto."""
-    checked = pyqtSignal(dict)        # {} = al día; {"error": …}; o datos de la versión nueva
+    checked = pyqtSignal(dict)        # {} = al día; {"error": …}; {"preparing": versión}; o datos de la versión nueva
     progress = pyqtSignal(str)        # texto de estado durante la descarga/instalación
     install_finished = pyqtSignal(bool, str)
 
@@ -56,6 +56,7 @@ class UpdateChecker(QObject):
         self._check_reply = None
         self._dl_reply = None
         self._proc = None
+        self._install_requested = False   # instalar en cuanto llegue la consulta nueva
         self.latest: dict = {}
 
     def busy(self) -> bool:
@@ -83,7 +84,7 @@ class UpdateChecker(QObject):
         reply.deleteLater()
         from PyQt6.QtNetwork import QNetworkReply
         if reply.error() != QNetworkReply.NetworkError.NoError:
-            self.checked.emit({"error": reply.errorString()})
+            self._emit_checked({"error": reply.errorString()})
             return
         try:
             data = json.loads(bytes(reply.readAll()).decode("utf-8"))
@@ -98,19 +99,49 @@ class UpdateChecker(QObject):
                 info["deb_name"] = deb.get("name", "")
                 dg = str(deb.get("digest") or "")
                 info["sha256"] = dg.split(":", 1)[1].lower() if dg.startswith("sha256:") else ""
-            if version_tuple(info["version"]) > version_tuple(APP_VERSION):
+            newer = version_tuple(info["version"]) > version_tuple(APP_VERSION)
+            if newer and is_installed_package() and not deb:
+                # Release recién creada: GitHub aún está compilando y subiendo el .deb.
+                # No se ofrece hasta que esté (antes se quedaba guardada sin paquete
+                # y el botón «Actualizar» no hacía nada).
+                if not self.busy():
+                    self.latest = {}
+                self._emit_checked({"preparing": info["version"]})
+            elif newer:
                 if not self.busy():
                     self.latest = info   # no cambiar lo que se instala
-                self.checked.emit(info)
+                self._emit_checked(info)
             else:
                 if not self.busy():
                     self.latest = {}
-                self.checked.emit({})
+                self._emit_checked({})
         except Exception as e:
-            self.checked.emit({"error": tr("respuesta no válida: {error}", error=e)})
+            self._emit_checked({"error": tr("respuesta no válida: {error}", error=e)})
+
+    def _emit_checked(self, info: dict):
+        self.checked.emit(info)
+        if self._install_requested:
+            self._install_requested = False
+            if info.get("error"):
+                self.install_finished.emit(False, tr("No se pudo comprobar: {error}", error=info["error"]))
+            elif info.get("preparing"):
+                self.install_finished.emit(False, tr("update_preparing", version=info["preparing"]))
+            elif not info.get("version"):
+                self.install_finished.emit(False, tr("update_latest_short"))
+            else:
+                self._start_download()
 
     # ---------------- Descarga + instalación ----------------
     def install(self):
+        """Vuelve a consultar GitHub (los datos guardados pueden ser de hace horas o
+        de antes de que se subiera el .deb) y, si todo cuadra, descarga e instala."""
+        if self.busy() or self._install_requested:
+            return
+        self._install_requested = True
+        self.progress.emit(tr("Comprobando la versión…"))
+        self.check()
+
+    def _start_download(self):
         if self.busy():
             return
         info = self.latest
