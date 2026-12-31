@@ -2,7 +2,7 @@
 
 
 APP_NAME = "KORVEX Anti-Chatter"
-APP_VERSION = "1.3.2"
+APP_VERSION = "1.3.3"
 APP_AUTHOR = "mikicolmena"
 APP_REPO_URL = "https://github.com/mikicolmena/KORVEX-Anti-Chatter"
 APP_COPYRIGHT = f"© 2026 {APP_AUTHOR}"

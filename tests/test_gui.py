@@ -4,6 +4,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 _TMP = tempfile.mkdtemp(prefix="korvex-test-")
 os.environ["HOME"] = _TMP
@@ -12,7 +13,7 @@ os.environ["XDG_STATE_HOME"] = os.path.join(_TMP, ".state")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
-    from PyQt6.QtCore import QEvent, Qt
+    from PyQt6.QtCore import QEvent, QSettings, Qt
     from PyQt6.QtGui import QCloseEvent, QKeyEvent
     from PyQt6.QtWidgets import QApplication
 except ImportError:
@@ -32,6 +33,16 @@ class GuiSmokeTest(unittest.TestCase):
         cls.gui = gui
 
     def setUp(self):
+        # En Windows, QSettings y el autoarranque usan el registro, no HOME: sin esto
+        # los tests leerían y cambiarían la configuración real del usuario.
+        ini = os.path.join(_TMP, f"{self._testMethodName}.ini")
+        for patcher in (
+            mock.patch.object(self.gui, "QSettings",
+                              lambda *_: QSettings(ini, QSettings.Format.IniFormat)),
+            mock.patch.object(self.gui, "autostart", mock.Mock(is_enabled=lambda: False)),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.w = self.gui.MainWindow()
         self.addCleanup(self.w.shutdown)
 

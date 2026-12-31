@@ -96,6 +96,13 @@ except OSError:
     _winmm = None
 
 
+def _normalize(code):
+    """Windows marca el Shift derecho como tecla extendida en el hook (0x136), pero su
+    código real es 0x36. Sin corregirlo no se reconoce como modificador y su liberación
+    se reinyecta con un código que Windows ignora: Shift se queda pulsado."""
+    return 0x36 if code == 0x136 else code
+
+
 def _send_keys(*keys):
     """Inyecta (código, soltar) por scan code, como un teclado físico (los juegos
     que leen Raw Input/DirectInput también lo ven)."""
@@ -147,7 +154,7 @@ class WindowsBackend:
 
     @staticmethod
     def code_from_qt(native_scan_code):
-        code = native_scan_code & 0x1FF
+        code = _normalize(native_scan_code & 0x1FF)
         return code or None
 
     @staticmethod
@@ -231,7 +238,7 @@ class WindowsBackend:
             if n_code == HC_ACTION and (w_param in _DOWN_MSGS or w_param in _UP_MSGS):
                 kb = ctypes.cast(l_param, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
                 if not kb.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED):
-                    code = (kb.scanCode & 0xFF) | (0x100 if kb.flags & LLKHF_EXTENDED else 0)
+                    code = _normalize((kb.scanCode & 0xFF) | (0x100 if kb.flags & LLKHF_EXTENDED else 0))
                     if code & 0xFF:
                         kind = DOWN if w_param in _DOWN_MSGS else UP
                         d = self.filter.process(code, kind, time.perf_counter())
